@@ -1,5 +1,7 @@
 # sml-noise
 
+[![CI](https://github.com/sjqtentacles/sml-noise/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-noise/actions/workflows/ci.yml)
+
 Procedural noise in pure Standard ML — Perlin, simplex, value, Worley, and
 fractal (fBm / turbulence) — built on [`sml-glm`](https://github.com/sjqtentacles/sml-glm)
 vectors and a [`sml-prng`](https://github.com/sjqtentacles/sml-prng)-seeded

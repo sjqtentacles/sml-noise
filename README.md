@@ -17,7 +17,7 @@ terrain colormap (water -> sand -> grass -> rock -> snow), encoded to PNG.*
 
 ## Status
 
-- 60 assertions, green on MLton and Poly/ML.
+- 65 assertions, green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 - Vendors `sml-glm` and `sml-prng` (Layout B), so the repo builds standalone.
 

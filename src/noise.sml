@@ -180,6 +180,15 @@ struct
   val f3 = 1.0 / 3.0
   val g3 = 1.0 / 6.0
 
+  (* The kernel's squared radius, 0.6, is more than the squared distance 0.5 from
+     a vertex to the opposite face of its simplex, so a vertex of a neighbouring
+     simplex can reach the sample too. Leaving it out makes the field jump at the
+     face. These are all the vertices, as offsets from the cell, that can be
+     within that radius of a point in the cell. *)
+  val near3 =
+    [ (0,0,0), (1,0,0), (0,1,0), (0,0,1), (1,1,0), (1,0,1), (0,1,1), (1,1,1),
+      (~1,0,0), (0,~1,0), (0,0,~1), (2,1,1), (1,2,1), (1,1,2) ]
+
   fun simplex3 (ctx : t) (xin, yin, zin) =
     let
       val s = (xin + yin + zin) * f3
@@ -197,34 +206,25 @@ struct
           if y0 < z0 then (0,0,1, 0,1,1)
           else if x0 < z0 then (0,1,0, 0,1,1)
           else (0,1,0, 1,1,0)
-      val x1 = x0 - Real.fromInt i1 + g3
-      val y1 = y0 - Real.fromInt j1 + g3
-      val z1 = z0 - Real.fromInt k1 + g3
-      val x2 = x0 - Real.fromInt i2 + 2.0*g3
-      val y2 = y0 - Real.fromInt j2 + 2.0*g3
-      val z2 = z0 - Real.fromInt k2 + 2.0*g3
-      val x3 = x0 - 1.0 + 3.0*g3
-      val y3 = y0 - 1.0 + 3.0*g3
-      val z3 = z0 - 1.0 + 3.0*g3
       val ii = cellOf i and jj = cellOf j and kk = cellOf k
       val p = perm ctx
-      val gi0 = p (ii + p (jj + p kk))
-      val gi1 = p (ii + i1 + p (jj + j1 + p (kk + k1)))
-      val gi2 = p (ii + i2 + p (jj + j2 + p (kk + k2)))
-      val gi3 = p (ii + 1 + p (jj + 1 + p (kk + 1)))
-      (* The squared radius must not exceed 0.5: the distance from a vertex to
-         its opposite face is sqrt 0.5, and a larger kernel would be cut off
-         there while still non-zero. *)
-      fun corner (x, y, z, gi) =
-        let val tcoef = 0.5 - x*x - y*y - z*z
+      (* contribution of the lattice vertex at offset (a,b,c) from the cell *)
+      fun corner (a, b, c) =
+        let
+          val t = Real.fromInt (a + b + c) * g3
+          val x = x0 - Real.fromInt a + t
+          val y = y0 - Real.fromInt b + t
+          val z = z0 - Real.fromInt c + t
+          val tcoef = 0.6 - x*x - y*y - z*z
         in if tcoef < 0.0 then 0.0
            else let val t4 = tcoef*tcoef*tcoef*tcoef
-                in t4 * grad3 (gi, x, y, z) end
+                in t4 * grad3 (p (ii + a + p (jj + b + p (kk + c))), x, y, z) end
         end
+      val own = [(0,0,0), (i1,j1,k1), (i2,j2,k2), (1,1,1)]
+      fun other v = not (List.exists (fn w => w = v) own)
+      fun add (v, sum) = sum + corner v
     in
-      (* the kernel sum peaks just above 0.0130, so this stays within [-1, 1] *)
-      76.0 * (corner (x0,y0,z0,gi0) + corner (x1,y1,z1,gi1)
-              + corner (x2,y2,z2,gi2) + corner (x3,y3,z3,gi3))
+      32.0 * List.foldl add (List.foldl add 0.0 own) (List.filter other near3)
     end
 
   (* ---- Worley / cellular (F1, F2), one feature point per cell ---- *)

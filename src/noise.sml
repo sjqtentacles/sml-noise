@@ -9,25 +9,35 @@ struct
   structure V2 = Glm.Vec2
   structure R = Prng.SplitMix64
 
-  type t = { perm : int vector }   (* length 512 *)
+  (* Both tables have length 512. [jitter] is a second, independent shuffle
+     used only for the y offset of the Worley feature points. *)
+  type t = { perm : int vector, jitter : int vector }
 
   fun fromSeed seed =
     let
       val base = List.tabulate (256, fn i => i)
-      val (shuffled, _) = R.shuffle base (R.seed seed)
-      val arr = Vector.fromList (shuffled @ shuffled)   (* doubled to 512 *)
+      fun double xs = Vector.fromList (xs @ xs)   (* doubled to 512 *)
+      val (shuffled, g) = R.shuffle base (R.seed seed)
+      val (shuffled', _) = R.shuffle base g
     in
-      { perm = arr }
+      { perm = double shuffled, jitter = double shuffled' }
     end
 
-  fun perm ({perm} : t) i = Vector.sub (perm, Int.mod (i, 512))
+  fun perm ({perm, ...} : t) i = Vector.sub (perm, Int.mod (i, 512))
+  fun jitter ({jitter, ...} : t) i = Vector.sub (jitter, Int.mod (i, 512))
   (* mask an integer lattice coordinate into [0,255] without negative mod *)
   fun wrap255 i = Int.mod (Int.mod (i, 256) + 256, 256)
 
   fun fade t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
   fun lerp (a, b, t) = a + t * (b - a)
   fun ffloor x = Real.realFloor x
-  fun ifloor x = Real.floor x
+  (* Lattice cell of a coordinate, reduced mod 256 while still a real: the
+     cell itself need not fit in [int]. Dividing by 256 is exact, so this is the
+     true residue. A non-finite coordinate gets cell 0; its in-cell offset is
+     NaN, which carries through to the result. *)
+  fun cellOf f =
+    if Real.isFinite f then Real.floor (f - 256.0 * ffloor (f / 256.0)) else 0
+  fun cell x = cellOf (ffloor x)
 
   (* ---- gradients ---- *)
   (* 2D: 8 directions on the unit-ish circle (Perlin's improved set). *)
@@ -51,8 +61,8 @@ struct
 
   fun perlin2 (ctx : t) (x, y) =
     let
-      val xi = wrap255 (ifloor x)
-      val yi = wrap255 (ifloor y)
+      val xi = cell x
+      val yi = cell y
       val xf = x - ffloor x
       val yf = y - ffloor y
       val u = fade xf
@@ -70,9 +80,9 @@ struct
 
   fun perlin3 (ctx : t) (x, y, z) =
     let
-      val xi = wrap255 (ifloor x)
-      val yi = wrap255 (ifloor y)
-      val zi = wrap255 (ifloor z)
+      val xi = cell x
+      val yi = cell y
+      val zi = cell z
       val xf = x - ffloor x
       val yf = y - ffloor y
       val zf = z - ffloor z
@@ -107,7 +117,7 @@ struct
 
   fun value2 (ctx : t) (x, y) =
     let
-      val xi = ifloor x and yi = ifloor y
+      val xi = cell x and yi = cell y
       val xf = x - ffloor x and yf = y - ffloor y
       val u = fade xf and v = fade yf
       val v00 = latticeVal ctx (xi, yi)
@@ -120,7 +130,7 @@ struct
 
   fun value3 (ctx : t) (x, y, z) =
     let
-      val xi = ifloor x and yi = ifloor y and zi = ifloor z
+      val xi = cell x and yi = cell y and zi = cell z
       val xf = x - ffloor x and yf = y - ffloor y and zf = z - ffloor z
       val u = fade xf and v = fade yf and w = fade zf
       fun lv (i,j,k) = lattice3Val ctx (i,j,k)
@@ -142,17 +152,17 @@ struct
   fun simplex2 (ctx : t) (xin, yin) =
     let
       val s = (xin + yin) * f2
-      val i = ifloor (xin + s)
-      val j = ifloor (yin + s)
-      val tt = Real.fromInt (i + j) * g2
-      val x0 = xin - (Real.fromInt i - tt)
-      val y0 = yin - (Real.fromInt j - tt)
+      val i = ffloor (xin + s)
+      val j = ffloor (yin + s)
+      val tt = (i + j) * g2
+      val x0 = xin - (i - tt)
+      val y0 = yin - (j - tt)
       val (i1, j1) = if x0 > y0 then (1, 0) else (0, 1)
       val x1 = x0 - Real.fromInt i1 + g2
       val y1 = y0 - Real.fromInt j1 + g2
       val x2 = x0 - 1.0 + 2.0 * g2
       val y2 = y0 - 1.0 + 2.0 * g2
-      val ii = wrap255 i and jj = wrap255 j
+      val ii = cellOf i and jj = cellOf j
       val p = perm ctx
       val gi0 = p (ii + p jj)
       val gi1 = p (ii + i1 + p (jj + j1))
@@ -173,11 +183,11 @@ struct
   fun simplex3 (ctx : t) (xin, yin, zin) =
     let
       val s = (xin + yin + zin) * f3
-      val i = ifloor (xin + s) and j = ifloor (yin + s) and k = ifloor (zin + s)
-      val tt = Real.fromInt (i + j + k) * g3
-      val x0 = xin - (Real.fromInt i - tt)
-      val y0 = yin - (Real.fromInt j - tt)
-      val z0 = zin - (Real.fromInt k - tt)
+      val i = ffloor (xin + s) and j = ffloor (yin + s) and k = ffloor (zin + s)
+      val tt = (i + j + k) * g3
+      val x0 = xin - (i - tt)
+      val y0 = yin - (j - tt)
+      val z0 = zin - (k - tt)
       val (i1,j1,k1, i2,j2,k2) =
         if x0 >= y0 then
           if y0 >= z0 then (1,0,0, 1,1,0)
@@ -196,59 +206,74 @@ struct
       val x3 = x0 - 1.0 + 3.0*g3
       val y3 = y0 - 1.0 + 3.0*g3
       val z3 = z0 - 1.0 + 3.0*g3
-      val ii = wrap255 i and jj = wrap255 j and kk = wrap255 k
+      val ii = cellOf i and jj = cellOf j and kk = cellOf k
       val p = perm ctx
       val gi0 = p (ii + p (jj + p kk))
       val gi1 = p (ii + i1 + p (jj + j1 + p (kk + k1)))
       val gi2 = p (ii + i2 + p (jj + j2 + p (kk + k2)))
       val gi3 = p (ii + 1 + p (jj + 1 + p (kk + 1)))
+      (* The squared radius must not exceed 0.5: the distance from a vertex to
+         its opposite face is sqrt 0.5, and a larger kernel would be cut off
+         there while still non-zero. *)
       fun corner (x, y, z, gi) =
-        let val tcoef = 0.6 - x*x - y*y - z*z
+        let val tcoef = 0.5 - x*x - y*y - z*z
         in if tcoef < 0.0 then 0.0
            else let val t4 = tcoef*tcoef*tcoef*tcoef
                 in t4 * grad3 (gi, x, y, z) end
         end
     in
-      32.0 * (corner (x0,y0,z0,gi0) + corner (x1,y1,z1,gi1)
+      (* the kernel sum peaks just above 0.0130, so this stays within [-1, 1] *)
+      76.0 * (corner (x0,y0,z0,gi0) + corner (x1,y1,z1,gi1)
               + corner (x2,y2,z2,gi2) + corner (x3,y3,z3,gi3))
     end
 
   (* ---- Worley / cellular (F1, F2), one feature point per cell ---- *)
-  fun featurePoint (ctx : t) (cx, cy) =
+  (* Offset of a cell's feature point from the cell's corner, in [0,1)^2. The
+     two components are hashed through independent tables. *)
+  fun featureOffset (ctx : t) (cx, cy) =
     let
-      val p = perm ctx
-      (* two hashed values in [0,1) as the in-cell jitter *)
-      val hx = p (wrap255 cx + p (wrap255 cy))
-      val hy = p (wrap255 cx + 1 + p (wrap255 cy + 1))
-      val fx = Real.fromInt hx / 256.0
-      val fy = Real.fromInt hy / 256.0
+      val ii = wrap255 cx and jj = wrap255 cy
+      val hx = perm ctx (ii + perm ctx jj)
+      val hy = jitter ctx (ii + jitter ctx jj)
     in
-      (Real.fromInt cx + fx, Real.fromInt cy + fy)
+      (Real.fromInt hx / 256.0, Real.fromInt hy / 256.0)
     end
 
+  (* Distances are measured relative to the corner of the sample's own cell. *)
   fun worley2 (ctx : t) (x, y) =
     let
-      val xi = ifloor x and yi = ifloor y
-      val best = ref (1.0E30, 1.0E30)
-      fun consider (cx, cy) =
+      val xi = cell x and yi = cell y
+      val xf = x - ffloor x and yf = y - ffloor y
+      val here = V2.v (xf, yf)
+      fun consider (i, j, (f1, f2)) =
         let
-          val (fx, fy) = featurePoint ctx (cx, cy)
-          val d = V2.dist (V2.v (fx, fy), V2.v (x, y))
-          val (f1, f2) = !best
+          val (fx, fy) = featureOffset ctx (xi + i, yi + j)
+          val d = V2.dist (V2.v (Real.fromInt i + fx, Real.fromInt j + fy), here)
         in
-          if d < f1 then best := (d, f1)
-          else if d < f2 then best := (f1, d)
-          else ()
+          if d < f1 then (d, f1)
+          else if d < f2 then (f1, d)
+          else (f1, f2)
         end
-      fun loopX i =
-        if i > 1 then ()
-        else (loopY (i, ~1); loopX (i+1))
-      and loopY (i, jj) =
-        if jj > 1 then ()
-        else (consider (xi + i, yi + jj); loopY (i, jj+1))
+      (* the cells of the square ring at distance r, row by row *)
+      fun ring (r, i, j, best) =
+        if i > r then best
+        else if j > r then ring (r, i + 1, ~r, best)
+        else
+          let
+            val best' = consider (i, j, best)
+            val step = if Int.abs i = r orelse r = 0 then 1 else 2 * r
+          in ring (r, i, j + step, best') end
+      (* Every point outside rings 0..r is at least r + edge away. *)
+      val edge = Real.min (Real.min (xf, 1.0 - xf), Real.min (yf, 1.0 - yf))
+      fun search (r, best) =
+        let val best' as (_, f2) = ring (r, ~r, ~r, best)
+        in
+          if f2 <= Real.fromInt r + edge then best' else search (r + 1, best')
+        end
+      val sum = xf + yf
     in
-      loopX (~1);
-      !best
+      if Real.isNan sum then (sum, sum)     (* a non-finite coordinate *)
+      else search (0, (1.0E30, 1.0E30))
     end
 
   (* ---- fbm / turbulence ---- *)

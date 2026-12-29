@@ -17,7 +17,7 @@ terrain colormap (water -> sand -> grass -> rock -> snow), encoded to PNG.*
 
 ## Status
 
-- 31 assertions, green on MLton and Poly/ML.
+- 60 assertions, green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 - Vendors `sml-glm` and `sml-prng` (Layout B), so the repo builds standalone.
 
@@ -75,8 +75,9 @@ val clouds    = Noise.turbulence2 params (Noise.perlin2 ctx) (1.3, 2.7)
 - Build one `Noise.t` per seed and reuse it; sampling is a pure function.
 - Perlin/simplex are signed (≈ `[-1, 1]`); value noise is `[0, 1]`; Worley
   returns nonnegative distances with `F1 <= F2`.
-- Integer-lattice coordinates are masked into `[0, 255]` without negative
-  modulo, so very large and negative coordinates stay well-defined.
+- Lattice coordinates are reduced mod 256 before they become integers, so very
+  large and negative coordinates stay well-defined. NaN and infinite
+  coordinates give NaN.
 - `fbm`/`turbulence` with `octaves = 0` return `0.0`.
 - Determinism is end-to-end: the permutation table is a `sml-prng` shuffle, so
   the whole stack reproduces the same field on both compilers.

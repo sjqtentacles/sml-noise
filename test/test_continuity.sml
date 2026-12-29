@@ -56,6 +56,25 @@ struct
       val sv3 = sampleGrid (fn (x,y) => N.simplex3 ctx (x,y,0.4)) (25, 0.41)
       val () = Harness.check "simplex3 within [-1.1,1.1]"
                  (List.all (fn v => v >= ~1.1 andalso v <= 1.1) sv3)
+
+      val _ = Harness.section "simplex3 across a simplex face"
+      val () = checkNear "simplex3 is continuous at (2/3, 1/6, 1/6)" 1.0E~5
+                 (N.simplex3 ctx (0.666666, 0.1666665, 0.1666665),
+                  N.simplex3 ctx (0.666667, 0.16666675, 0.16666675))
+      (* fine walk along a line that crosses many faces *)
+      fun walk (n, prev, m) =
+        if n > 100000 then m
+        else
+          let
+            val t = Real.fromInt n * 0.0001
+            val v = N.simplex3 ctx (t, 0.3 * t + 0.1, 0.7 - 0.6 * t)
+          in walk (n + 1, v, Real.max (m, Real.abs (v - prev))) end
+      val () = Harness.check "simplex3 small steps -> small changes"
+                 (walk (1, N.simplex3 ctx (0.0, 0.1, 0.7), 0.0) < 0.001)
+      val sv3' = sampleGrid (fn (x,y) => N.simplex3 ctx (x, y, x - 0.4 * y)) (60, 0.173)
+      val () = Harness.check "simplex3 within [-1,1] and uses the range"
+                 (List.all (fn v => Real.abs v <= 1.0) sv3'
+                  andalso List.exists (fn v => Real.abs v > 0.6) sv3')
     in
       ()
     end

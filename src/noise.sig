@@ -8,6 +8,9 @@
    Conventions:
    - A `Noise.t` bundles the seeded permutation/gradient tables; build one
      with `fromSeed` and reuse it across samples.
+   - Any finite coordinate is accepted; the lattice repeats with period 256.
+     A NaN or infinite coordinate (or, for simplex, coordinates whose sum
+     overflows) gives NaN.
    - Perlin and simplex noise are signed, roughly in [-1, 1]; value noise is
      in [0, 1]; Worley returns nonnegative distances. *)
 

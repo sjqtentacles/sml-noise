@@ -51,6 +51,48 @@ struct
       val () = Harness.check "perlin3 large coords bounded"
                  (let val v = N.perlin3 ctx (~50000.5, 40000.25, 12345.75)
                   in v >= ~1.05 andalso v <= 1.05 end)
+
+      val _ = Harness.section "coordinates beyond the int range"
+      (* the lattice has period 256, so a multiple of 256 can be dropped *)
+      val two31 = 2147483648.0
+      val two53 = two31 * 4194304.0
+      val () = checkClose "perlin2 at 3E9"
+                 (N.perlin2 ctx (0.25, 0.5), N.perlin2 ctx (3.0E9 + 0.25, 0.5))
+      val () = checkClose "perlin2 at 2^31 - 256"
+                 (N.perlin2 ctx (0.25, 0.5), N.perlin2 ctx (two31 - 255.75, 0.5))
+      val () = checkClose "perlin2 at 2^31"
+                 (N.perlin2 ctx (0.25, 0.5), N.perlin2 ctx (two31 + 0.25, 0.5))
+      val () = checkClose "perlin2 at ~2^31 - 256"
+                 (N.perlin2 ctx (0.25, 0.5), N.perlin2 ctx (~two31 - 255.75, 0.5))
+      val () = checkClose "perlin2 at 2^53"
+                 (N.perlin2 ctx (0.0, 0.5), N.perlin2 ctx (two53, 0.5))
+      val () = checkClose "perlin2 at 1E300"
+                 (N.perlin2 ctx (0.0, 0.5), N.perlin2 ctx (1.0E300, 0.5))
+      val () = checkClose "perlin3 at 2^31"
+                 (N.perlin3 ctx (0.25, 0.5, 0.75),
+                  N.perlin3 ctx (two31 + 0.25, ~two31 + 0.5, two31 + 0.75))
+      val () = Harness.check "simplex2 with i + j beyond int"
+                 (Real.abs (N.simplex2 ctx (7.0E8, 7.0E8)) <= 1.1)
+      val () = Harness.check "simplex3 with i + j + k beyond int"
+                 (Real.abs (N.simplex3 ctx (6.0E8, 6.0E8, 6.0E8)) <= 1.1)
+      val () = Harness.check "simplex2/simplex3 at 2^53 bounded"
+                 (Real.abs (N.simplex2 ctx (two53, 0.5)) <= 1.1
+                  andalso Real.abs (N.simplex3 ctx (two53, 0.5, ~two53)) <= 1.1)
+      val () = Harness.check "fbm2 with 20 octaves bounded"
+                 (Real.abs (N.fbm2 {octaves = 20, lacunarity = 2.0, gain = 0.5}
+                              (N.perlin2 ctx) (5000.3, 0.2)) <= 2.1)
+
+      val _ = Harness.section "non-finite coordinates give NaN"
+      val inf = Real.posInf
+      val nan = inf - inf
+      val () = Harness.check "perlin2" (Real.isNan (N.perlin2 ctx (nan, 0.5))
+                                        andalso Real.isNan (N.perlin2 ctx (0.5, inf)))
+      val () = Harness.check "perlin3" (Real.isNan (N.perlin3 ctx (0.5, nan, 0.5))
+                                        andalso Real.isNan (N.perlin3 ctx (0.5, 0.5, ~inf)))
+      val () = Harness.check "simplex2" (Real.isNan (N.simplex2 ctx (nan, 0.5))
+                                         andalso Real.isNan (N.simplex2 ctx (0.5, inf)))
+      val () = Harness.check "simplex3" (Real.isNan (N.simplex3 ctx (0.5, nan, 0.5))
+                                         andalso Real.isNan (N.simplex3 ctx (0.5, 0.5, ~inf)))
     in
       ()
     end
